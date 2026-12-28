@@ -1,3 +1,9 @@
+## 0.2.1 (December 28, 2026)
+
+BUG FIXES:
+
+* `resource/lokalise_team_user_group`: keep `group_id` known when the group is updated in place. It was planned as unknown, so members and project assignments that reference it were replaced.
+
 ## 0.2.0 (December 28, 2026)
 
 ENHANCEMENTS:
