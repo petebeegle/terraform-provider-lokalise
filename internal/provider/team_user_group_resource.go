@@ -142,6 +142,9 @@ func (r *TeamUserGroupResource) Schema(ctx context.Context, req resource.SchemaR
 			"group_id": schema.Int64Attribute{
 				MarkdownDescription: "Lokalise group ID.",
 				Computed:            true,
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 			},
 			"members": schema.SetAttribute{
 				MarkdownDescription: "User IDs of the group's members. Read-only: manage them with `lokalise_team_user_group_member`.",

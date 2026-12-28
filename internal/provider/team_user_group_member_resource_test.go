@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/petebeegle/terraform-provider-lokalise/internal/client"
 	"github.com/petebeegle/terraform-provider-lokalise/internal/lokalisefake"
@@ -232,6 +233,34 @@ func TestTeamUserGroupMember_AlreadyMember(t *testing.T) {
 						}
 					}
 					return nil
+				},
+			},
+		},
+	})
+}
+
+// TestTeamUserGroupMember_GroupUpdateKeepsMember checks that an in-place
+// update to the group keeps group_id known in the plan, so a member that
+// references it isn't replaced.
+func TestTeamUserGroupMember_GroupUpdateKeepsMember(t *testing.T) {
+	fake := lokalisefake.New(t)
+	cfg := providerConfig(fake.URL())
+
+	userID := fake.AddTeamUser(lokalisefake.DefaultTeamID, "b@example.com")
+	config := cfg + teamUserGroupMemberFixture(userID)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config},
+			{
+				Config: strings.Replace(config, `name    = "Translators"`, `name    = "Translators Renamed"`, 1),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(teamUserGroupAddr, plancheck.ResourceActionUpdate),
+						plancheck.ExpectKnownValue(teamUserGroupAddr, tfjsonpath.New("group_id"), knownvalue.NotNull()),
+						plancheck.ExpectResourceAction(teamUserGroupMemberAddr, plancheck.ResourceActionNoop),
+					},
 				},
 			},
 		},
