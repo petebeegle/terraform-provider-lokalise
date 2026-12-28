@@ -371,3 +371,99 @@ func TestTeamUserGroup_AdminRightsAddedByAPI(t *testing.T) {
 		},
 	})
 }
+
+func TestTeamUserGroup_IsReviewer(t *testing.T) {
+	fake := lokalisefake.New(t)
+	cfg := providerConfig(fake.URL())
+	languages := `languages = { contributable = ["fr"] }`
+	rights := `admin_rights = ["upload", "download"]`
+	reviewer := cfg + teamUserGroupFixture("Translators", rights+"\n  is_reviewer = true", languages)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: reviewer,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				ConfigStateChecks: []statecheck.StateCheck{
+					stateValue(teamUserGroupAddr, "is_reviewer", knownvalue.Bool(true)),
+				},
+			},
+			{
+				ResourceName: teamUserGroupAddr,
+				ImportState:  true,
+				ImportStateIdFunc: func(s *terraform.State) (string, error) {
+					rs, err := teamUserGroupState(s)
+					if err != nil {
+						return "", err
+					}
+					return rs.Primary.Attributes["team_id"] + ":" + rs.Primary.Attributes["group_id"], nil
+				},
+				ImportStateVerify: true,
+				// Import has no config, so it reads Lokalise's own branches_main_modify too.
+				ImportStateVerifyIgnore: []string{"admin_rights"},
+			},
+			{
+				// Omitted means false, as before is_reviewer existed.
+				Config: cfg + teamUserGroupFixture("Translators", rights, languages),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(teamUserGroupAddr, plancheck.ResourceActionUpdate),
+					},
+				},
+				ConfigStateChecks: []statecheck.StateCheck{
+					stateValue(teamUserGroupAddr, "is_reviewer", knownvalue.Bool(false)),
+				},
+			},
+		},
+	})
+}
+
+func TestTeamUserGroup_ReadOnlyFields(t *testing.T) {
+	fake := lokalisefake.New(t)
+	cfg := providerConfig(fake.URL())
+	config := cfg + teamUserGroupFixture("Admins", "admin_rights = [\"upload\"]\n  is_admin = true",
+		`languages = { contributable = ["fr"] }`)
+	var groupID int64
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				ConfigStateChecks: []statecheck.StateCheck{
+					stateValue(teamUserGroupAddr, "is_admin", knownvalue.Bool(true)),
+					stateValue(teamUserGroupAddr, "created_at", knownvalue.NotNull()),
+					stateValue(teamUserGroupAddr, "created_at_timestamp", knownvalue.NotNull()),
+					stateValue(teamUserGroupAddr, "members", knownvalue.SetSizeExact(0)),
+					stateValue(teamUserGroupAddr, "projects", knownvalue.SetSizeExact(0)),
+				},
+				Check: func(s *terraform.State) error {
+					rs, err := teamUserGroupState(s)
+					if err != nil {
+						return err
+					}
+					groupID, err = strconv.ParseInt(rs.Primary.Attributes["group_id"], 10, 64)
+					return err
+				},
+			},
+			{
+				// Members and projects are read-only here: added elsewhere, they show without a diff.
+				PreConfig: func() {
+					fake.AddGroupMemberOutOfBand(lokalisefake.DefaultTeamID, groupID, 9001)
+				},
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				ConfigStateChecks: []statecheck.StateCheck{
+					stateValue(teamUserGroupAddr, "members", knownvalue.SetExact([]knownvalue.Check{
+						knownvalue.Int64Exact(9001),
+					})),
+				},
+			},
+		},
+	})
+}

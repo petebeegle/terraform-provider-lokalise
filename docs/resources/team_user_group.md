@@ -3,12 +3,12 @@
 page_title: "lokalise_team_user_group Resource - lokalise"
 subcategory: ""
 description: |-
-  A team user group on a Lokalise team. This resource manages exactly the group's own fields (name, role_id/admin_rights, languages); it never adds or removes members or project assignments.
+  A team user group on a Lokalise team. This resource manages exactly the group's own fields (name, role_id/admin_rights, is_admin, is_reviewer, languages); it never adds or removes members or project assignments.
 ---
 
 # lokalise_team_user_group (Resource)
 
-A team user group on a Lokalise team. This resource manages exactly the group's own fields (name, role_id/admin_rights, languages); it never adds or removes members or project assignments.
+A team user group on a Lokalise team. This resource manages exactly the group's own fields (name, role_id/admin_rights, is_admin, is_reviewer, languages); it never adds or removes members or project assignments.
 
 ## Example Usage
 
@@ -49,12 +49,18 @@ resource "lokalise_team_user_group" "french_translators" {
 ### Optional
 
 - `admin_rights` (Set of String) Explicit set of admin rights to assign. Conflicts with `role_id`; exactly one of the two must be set. Lokalise adds rights of its own (e.g. `branches_main_modify`); those don't cause a diff, but a configured right missing from the group does.
+- `is_admin` (Boolean) Whether members are admins of the group's projects, with every right. Lokalise keeps it apart from `admin_rights` and permission templates. Defaults to `false`.
+- `is_reviewer` (Boolean) Whether members may review translations (the Review permission). Lokalise keeps it apart from `admin_rights` and permission templates. Defaults to `false`.
 - `role_id` (Number) Permission template ID to assign (see `lokalise_permission_template`). Conflicts with `admin_rights`; exactly one of the two must be set.
 
 ### Read-Only
 
+- `created_at` (String) When the group was created, as Lokalise formats it, e.g. `2019-01-08 09:15:28 (Etc/UTC)`.
+- `created_at_timestamp` (Number) When the group was created, as a Unix timestamp.
 - `group_id` (Number) Lokalise group ID.
 - `id` (String) `team_id:group_id`.
+- `members` (Set of Number) User IDs of the group's members. Read-only: manage them with `lokalise_team_user_group_member`.
+- `projects` (Set of String) IDs of the projects assigned to the group. Read-only: manage them with `lokalise_team_user_group_project`.
 
 <a id="nestedatt--languages"></a>
 ### Nested Schema for `languages`

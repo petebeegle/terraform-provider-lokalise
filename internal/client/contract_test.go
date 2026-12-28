@@ -231,6 +231,12 @@ func TestContract_GroupGet(t *testing.T) {
 	if !reflect.DeepEqual(g.Languages.Contributable, []int64{640}) {
 		t.Fatalf("Languages = %+v, want contributable [640]", g.Languages)
 	}
+	if g.IsAdmin || !g.IsReviewer {
+		t.Fatalf("IsAdmin, IsReviewer = %v, %v, want false, true", g.IsAdmin, g.IsReviewer)
+	}
+	if g.CreatedAt != "2019-01-08 09:15:28 (Etc/UTC)" || g.CreatedAtTimestamp != 1546257600 {
+		t.Fatalf("CreatedAt, CreatedAtTimestamp = %q, %d", g.CreatedAt, g.CreatedAtTimestamp)
+	}
 }
 
 // TestContract_GroupGet_ListItemShape decodes a group as shown in the

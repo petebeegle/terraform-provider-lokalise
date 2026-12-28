@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -54,8 +55,14 @@ type TeamUserGroupResourceModel struct {
 	Name        types.String `tfsdk:"name"`
 	RoleID      types.Int64  `tfsdk:"role_id"`
 	AdminRights types.Set    `tfsdk:"admin_rights"`
+	IsAdmin     types.Bool   `tfsdk:"is_admin"`
+	IsReviewer  types.Bool   `tfsdk:"is_reviewer"`
 	Languages   types.Object `tfsdk:"languages"`
 	GroupID     types.Int64  `tfsdk:"group_id"`
+	Members     types.Set    `tfsdk:"members"`
+	Projects    types.Set    `tfsdk:"projects"`
+	CreatedAt   types.String `tfsdk:"created_at"`
+	CreatedAtTS types.Int64  `tfsdk:"created_at_timestamp"`
 }
 
 // teamUserGroupLanguagesModel is the value of the `languages` attribute:
@@ -72,7 +79,7 @@ func (r *TeamUserGroupResource) Metadata(ctx context.Context, req resource.Metad
 
 func (r *TeamUserGroupResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A team user group on a Lokalise team. This resource manages exactly the group's own fields (name, role_id/admin_rights, languages); it never adds or removes members or project assignments.",
+		MarkdownDescription: "A team user group on a Lokalise team. This resource manages exactly the group's own fields (name, role_id/admin_rights, is_admin, is_reviewer, languages); it never adds or removes members or project assignments.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				MarkdownDescription: "`team_id:group_id`.",
@@ -101,6 +108,18 @@ func (r *TeamUserGroupResource) Schema(ctx context.Context, req resource.SchemaR
 				ElementType:         types.StringType,
 				Optional:            true,
 			},
+			"is_admin": schema.BoolAttribute{
+				MarkdownDescription: "Whether members are admins of the group's projects, with every right. Lokalise keeps it apart from `admin_rights` and permission templates. Defaults to `false`.",
+				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
+			},
+			"is_reviewer": schema.BoolAttribute{
+				MarkdownDescription: "Whether members may review translations (the Review permission). Lokalise keeps it apart from `admin_rights` and permission templates. Defaults to `false`.",
+				Optional:            true,
+				Computed:            true,
+				Default:             booldefault.StaticBool(false),
+			},
 			"languages": schema.SingleNestedAttribute{
 				MarkdownDescription: "Languages this group may access, as system language ISO codes. Lokalise rejects a group without at least one contributable language.",
 				Required:            true,
@@ -123,6 +142,30 @@ func (r *TeamUserGroupResource) Schema(ctx context.Context, req resource.SchemaR
 			"group_id": schema.Int64Attribute{
 				MarkdownDescription: "Lokalise group ID.",
 				Computed:            true,
+			},
+			"members": schema.SetAttribute{
+				MarkdownDescription: "User IDs of the group's members. Read-only: manage them with `lokalise_team_user_group_member`.",
+				ElementType:         types.Int64Type,
+				Computed:            true,
+			},
+			"projects": schema.SetAttribute{
+				MarkdownDescription: "IDs of the projects assigned to the group. Read-only: manage them with `lokalise_team_user_group_project`.",
+				ElementType:         types.StringType,
+				Computed:            true,
+			},
+			"created_at": schema.StringAttribute{
+				MarkdownDescription: "When the group was created, as Lokalise formats it, e.g. `2019-01-08 09:15:28 (Etc/UTC)`.",
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"created_at_timestamp": schema.Int64Attribute{
+				MarkdownDescription: "When the group was created, as a Unix timestamp.",
+				Computed:            true,
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
 			},
 		},
 	}
@@ -165,7 +208,11 @@ func (r *TeamUserGroupResource) systemLanguageMaps(ctx context.Context) (map[str
 func (r *TeamUserGroupResource) groupInputFromPlan(ctx context.Context, plan TeamUserGroupResourceModel, isoToID map[string]int64) (client.GroupInput, diag.Diagnostics) {
 	var diags diag.Diagnostics
 
-	in := client.GroupInput{Name: plan.Name.ValueString()}
+	in := client.GroupInput{
+		Name:       plan.Name.ValueString(),
+		IsAdmin:    plan.IsAdmin.ValueBool(),
+		IsReviewer: plan.IsReviewer.ValueBool(),
+	}
 	if !plan.RoleID.IsNull() {
 		roleID := plan.RoleID.ValueInt64()
 		in.RoleID = &roleID
@@ -337,6 +384,17 @@ func (m *TeamUserGroupResourceModel) applyGroup(ctx context.Context, teamID int6
 
 	m.TeamID = types.Int64Value(teamID)
 	m.Name = types.StringValue(g.Name)
+	m.IsAdmin = types.BoolValue(g.IsAdmin)
+	m.IsReviewer = types.BoolValue(g.IsReviewer)
+	m.CreatedAt = types.StringValue(g.CreatedAt)
+	m.CreatedAtTS = types.Int64Value(g.CreatedAtTimestamp)
+
+	members, d := types.SetValueFrom(ctx, types.Int64Type, nonNil(g.MemberIDs))
+	diags.Append(d...)
+	m.Members = members
+	projects, d := types.SetValueFrom(ctx, types.StringType, nonNil(g.ProjectIDs))
+	diags.Append(d...)
+	m.Projects = projects
 	m.GroupID = types.Int64Value(g.ID)
 	m.ID = types.StringValue(joinID(strconv.FormatInt(teamID, 10), strconv.FormatInt(g.ID, 10)))
 
@@ -518,4 +576,13 @@ func configuredRightsIfGranted(ctx context.Context, configured types.Set, grante
 		}
 	}
 	return want
+}
+
+// nonNil returns s, or an empty slice for nil, so an empty list becomes an
+// empty set rather than a null one.
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
 }
