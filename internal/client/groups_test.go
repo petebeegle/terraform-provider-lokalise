@@ -401,3 +401,38 @@ func TestGroupProjects_AddRemove(t *testing.T) {
 		t.Fatalf("ProjectIDs after remove = %+v, want empty", got.ProjectIDs)
 	}
 }
+
+// TestCreateGroup_SendsAdminAndReviewer asserts is_admin and is_reviewer
+// come from GroupInput, and the response-only created_at fields are never sent.
+func TestCreateGroup_SendsAdminAndReviewer(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"group_id":1,"team_id":100,"name":"Translators","permissions":{}}`))
+	}))
+	defer srv.Close()
+	c := client.New(srv.URL, "tok", client.WithRateLimit(1000, 1000))
+
+	_, err := c.CreateGroup(context.Background(), 100, client.GroupInput{
+		Name:        "Translators",
+		AdminRights: []string{"upload"},
+		IsAdmin:     true,
+		IsReviewer:  true,
+		Languages:   client.GroupLanguages{Contributable: []int64{673}},
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup() error = %v", err)
+	}
+
+	if gotBody["is_admin"] != true || gotBody["is_reviewer"] != true {
+		t.Fatalf("is_admin, is_reviewer = %v, %v, want true, true", gotBody["is_admin"], gotBody["is_reviewer"])
+	}
+	for _, field := range []string{"created_at", "created_at_timestamp", "members", "projects"} {
+		if _, ok := gotBody[field]; ok {
+			t.Fatalf("request body has response-only field %q: %+v", field, gotBody)
+		}
+	}
+}

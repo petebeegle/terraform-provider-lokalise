@@ -6,6 +6,7 @@ package lokalisefake
 import (
 	"net/http"
 	"strconv"
+	"time"
 )
 
 // systemLanguageJSON is the wire shape of one entry of GET
@@ -50,6 +51,8 @@ type groupJSON struct {
 	Permissions groupPermissionsJSON `json:"permissions"`
 	Projects    phpArray[string]     `json:"projects"`
 	Members     phpArray[int64]      `json:"members"`
+	CreatedAt   string               `json:"created_at"`
+	CreatedAtTS int64                `json:"created_at_timestamp"`
 }
 
 func (g *group) toJSON() groupJSON {
@@ -62,12 +65,17 @@ func (g *group) toJSON() groupJSON {
 		TeamID:  g.TeamID,
 		Name:    g.Name,
 		Permissions: groupPermissionsJSON{
+			IsAdmin:     g.IsAdmin,
+			IsReviewer:  g.IsReviewer,
 			RoleID:      g.RoleID,
 			AdminRights: append([]string(nil), g.AdminRights...),
 			Languages:   langs,
 		},
 		Projects: append([]string(nil), g.Projects...),
 		Members:  append([]int64(nil), g.Members...),
+		// Lokalise's own format, e.g. "2019-01-08 09:15:28 (Etc/UTC)".
+		CreatedAt:   g.CreatedAt.UTC().Format("2006-01-02 15:04:05") + " (Etc/UTC)",
+		CreatedAtTS: g.CreatedAt.Unix(),
 	}
 }
 
@@ -187,6 +195,9 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		Name:        body.Name,
 		RoleID:      body.RoleID,
 		AdminRights: withImpliedAdminRight(body.AdminRights),
+		IsAdmin:     body.IsAdmin,
+		IsReviewer:  body.IsReviewer,
+		CreatedAt:   time.Now(),
 		Languages:   body.Languages.toGroupLanguages(true),
 	}
 	s.groups[teamID] = append(s.groups[teamID], g)
@@ -231,6 +242,8 @@ func (s *Server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	g.Name = body.Name
 	g.RoleID = body.RoleID
 	g.AdminRights = withImpliedAdminRight(body.AdminRights)
+	g.IsAdmin = body.IsAdmin
+	g.IsReviewer = body.IsReviewer
 	g.Languages = body.Languages.toGroupLanguages(false)
 
 	writeJSON(w, http.StatusOK, groupEnvelope{TeamID: g.TeamID, Group: g.toJSON()})

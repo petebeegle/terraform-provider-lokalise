@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // DefaultTeamID is the team a project is created in when the request omits
@@ -114,7 +115,10 @@ type group struct {
 	Name        string
 	RoleID      *int64
 	AdminRights []string
+	IsAdmin     bool
+	IsReviewer  bool
 	Languages   []groupLanguage
+	CreatedAt   time.Time
 	Members     []int64
 	Projects    []string
 }

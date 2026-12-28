@@ -1,3 +1,10 @@
+## 0.2.0 (Unreleased)
+
+ENHANCEMENTS:
+
+* `resource/lokalise_team_user_group`: add `is_reviewer` and `is_admin`. Both were always sent as `false`, so a Review permission set in the UI was removed on update.
+* `resource/lokalise_team_user_group`: add read-only `members`, `projects`, `created_at` and `created_at_timestamp`.
+
 ## 0.1.0 (October 30, 2026)
 
 FEATURES:

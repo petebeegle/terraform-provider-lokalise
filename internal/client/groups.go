@@ -26,9 +26,17 @@ type Group struct {
 	Name        string
 	RoleID      *int64
 	AdminRights []string
-	Languages   GroupLanguages
-	MemberIDs   []int64
-	ProjectIDs  []string
+	// IsAdmin and IsReviewer sit outside admin_rights: full project access,
+	// and the Review permission.
+	IsAdmin    bool
+	IsReviewer bool
+	Languages  GroupLanguages
+	MemberIDs  []int64
+	ProjectIDs []string
+	// Response-only: Lokalise's display form, e.g.
+	// "2019-01-08 09:15:28 (Etc/UTC)", and the same as a Unix timestamp.
+	CreatedAt          string
+	CreatedAtTimestamp int64
 }
 
 // GroupInput is the input to CreateGroup and UpdateGroup. A group's own
@@ -39,6 +47,8 @@ type GroupInput struct {
 	Name        string
 	RoleID      *int64
 	AdminRights []string
+	IsAdmin     bool
+	IsReviewer  bool
 	Languages   GroupLanguages
 }
 
@@ -77,6 +87,8 @@ type groupWire struct {
 	Permissions groupPermissionsWire `json:"permissions"`
 	Projects    flexSlice[string]    `json:"projects"`
 	Members     flexSlice[int64]     `json:"members"`
+	CreatedAt   string               `json:"created_at"`
+	CreatedAtTS int64                `json:"created_at_timestamp"`
 }
 
 // groupResponse decodes a group endpoint's response. Per the OpenAPI
@@ -126,9 +138,14 @@ func (w groupWire) toGroup() *Group {
 		Name:        w.Name,
 		RoleID:      roleID,
 		AdminRights: []string(w.Permissions.AdminRights),
+		IsAdmin:     w.Permissions.IsAdmin,
+		IsReviewer:  w.Permissions.IsReviewer,
 		Languages:   GroupLanguages{Reference: ref, Contributable: contrib},
 		MemberIDs:   []int64(w.Members),
 		ProjectIDs:  []string(w.Projects),
+
+		CreatedAt:          w.CreatedAt,
+		CreatedAtTimestamp: w.CreatedAtTS,
 	}
 }
 
@@ -172,8 +189,8 @@ type groupRequest struct {
 func groupInputToRequest(in GroupInput) groupRequest {
 	return groupRequest{
 		Name:        in.Name,
-		IsAdmin:     false,
-		IsReviewer:  false,
+		IsAdmin:     in.IsAdmin,
+		IsReviewer:  in.IsReviewer,
 		RoleID:      in.RoleID,
 		AdminRights: in.AdminRights,
 		Languages:   groupLanguagesRequest(in.Languages),
